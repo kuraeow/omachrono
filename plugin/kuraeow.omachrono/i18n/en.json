@@ -1,0 +1,14 @@
+{
+  "title": "Backups",
+  "hint": "Choose a folder on a local drive or a mounted network share.",
+  "init": "Create repository",
+  "connect": "Open existing repository",
+  "backup": "Back up now",
+  "restore": "Restore to a new folder",
+  "list": "Snapshot history",
+  "check": "Check repository",
+  "change": "Switch repository",
+  "manual": "Manual",
+  "last": "Last backup from panel",
+  "none": "None yet"
+}

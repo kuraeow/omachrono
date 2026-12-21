@@ -8,5 +8,6 @@ jobs:
     container: archlinux:base
     steps:
       - run: pacman -Syu --noconfirm git python restic
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: tests/roundtrip.sh
+      - run: tests/panel.sh

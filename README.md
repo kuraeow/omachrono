@@ -1,10 +1,27 @@
-# OmaChrono
+![OmaChrono](assets/omachrono.svg)
 
-Encrypted backups for Omarchy, with a choice of where to keep them and when to run them.
+**OmaChrono** saves encrypted snapshots of folders and restores previous versions from the Omarchy bar.
 
-**Early CLI prototype.** You can save a directory, list its snapshots, check the repository and recover an earlier version into a fresh folder. Keep an independent backup while testing. Full desktop migration is still planned.
+**Early prototype.** You can save a directory, list its snapshots, check the repository and recover an earlier version into a fresh folder. Keep an independent backup while testing. Full desktop migration is still planned.
 
-## Try it with a test folder
+## Omarchy panel
+
+With Python 3.10+, restic and gum installed, run the following from this checkout as your desktop user.
+
+```sh
+./install-panel.sh
+```
+
+The installer copies the helper to `~/.local/lib/omachrono` and the shell plugin to `~/.config/omarchy/plugins/kuraeow.omachrono`. It adds an hourglass beside the clock group. Open it with a click, use the arrow keys and Enter to select an action, and press Escape to go back. The panel follows your theme and supports English and Russian.
+
+- **Create repository** opens a terminal folder picker. Select the parent directory on a mounted drive. Check the mount first and keep the password somewhere safe.
+- **Open existing repository** lets you reconnect on a new installation. Choose the OmaChrono folder or its parent.
+- **Back up now** asks for a source folder on each run. Backups are manual in this version.
+- **Restore to a new folder** lists snapshot IDs. Enter one, then choose where to put the recovered tree. Restic may prompt twice, once for listing and once for recovery.
+
+The panel stores the selected path and last successful panel backup time in `~/.local/state/omachrono/panel.json`. It does not save the password. No web service is needed.
+
+## Try the CLI with a test folder
 
 Use Python 3.10+ and [restic](https://restic.net/) on Linux. No Backrest service is required. Pick an existing directory on a mounted drive. Check the mount before initialization, especially for removable disks and network shares.
 
@@ -32,14 +49,14 @@ You can also open the repository directly with restic. Only back up trusted sour
 
 ## Roadmap
 
-- One installable package with a native Omarchy menu and restic as a dependency.
-- Manual mode, hourly through monthly presets, custom schedules and optional backup on drive connection.
+- One installable package with restic as a dependency.
+- Hourly through monthly presets, custom schedules and optional backup on drive connection.
 - Local folders, USB drives, internal disks and mounted network shares. Validate each filesystem and detect the expected device before writing. Only local test directories have been exercised so far.
 - Exclusions, configurable retention, notifications and verification.
 - A migration assistant for a clean Omarchy install. Preview package manifests, settings and personal files before applying changes. Test on a disposable VM before relying on recovery.
 
 ## Development
 
-Run `tests/roundtrip.sh` with restic installed. It uses disposable directories, saves two revisions and verifies the older one without overwriting the newer one.
+Run `tests/roundtrip.sh` and `tests/panel.sh` with restic installed. The tests use disposable directories and scripted picker choices. They verify that an older revision can be recovered without overwriting the newer one.
 
 Independent community project. Contributions and reproducible test reports are welcome.

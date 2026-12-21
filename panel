@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Interactive actions for the Omarchy shell panel."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+PROFILE = HOME / ".local/state/omachrono/panel.json"
+LANG = HOME / ".config/omarchy/language"
+RU = LANG.is_file() and LANG.read_text().strip().startswith("ru")
+
+
+def t(en, ru):
+    return ru if RU else en
+
+
+def pick(label):
+    result = subprocess.run(["gum", "file", "--directory", "--all", "--header", label,
+                             "--cursor.foreground", "7", "--directory.foreground", "7",
+                             str(HOME)], stdout=subprocess.PIPE, text=True)
+    if result.returncode or not result.stdout.strip():
+        raise KeyboardInterrupt
+    folder = Path(result.stdout.removesuffix("\n")).resolve(strict=True)
+    if not folder.is_dir() or not str(folder).isprintable():
+        raise ValueError(t("Choose a folder", "Выберите папку"))
+    return folder
+
+
+def save(profile):
+    PROFILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = PROFILE.with_suffix(f".{os.getpid()}.tmp")
+    with tmp.open("x") as stream:
+        json.dump(profile, stream)
+    tmp.replace(PROFILE)
+
+
+def main(action):
+    os.umask(0o077)
+    if (HERE / "restic").is_file():
+        os.environ["PATH"] = str(HERE) + os.pathsep + os.environ["PATH"]
+    print("󰔟  OmaChrono\n", flush=True)
+    if action in ("init", "connect"):
+        folder = pick(t("Select the parent folder for OmaChrono", "Выберите папку, в которой хранится каталог OmaChrono"))
+        if action == "connect" and folder.name == "OmaChrono":
+            folder = folder.parent
+        if action == "init":
+            print(t("Keep the password outside this computer.", "Сохраните пароль отдельно от компьютера."), flush=True)
+            if subprocess.call(["gum", "confirm", t("Create ", "Создать ") + str(folder / "OmaChrono") + "?",
+                                "--affirmative", t("Create", "Создать"), "--negative", t("Cancel", "Отмена")]):
+                return
+        profile = {"storage": str(folder), "last": 0}
+    else:
+        profile = json.loads(PROFILE.read_text())
+        folder = Path(profile["storage"])
+    cli = [str(HERE / "omachrono"), "--storage", str(folder)]
+    if action in ("init", "connect"):
+        subprocess.run(cli + ["init" if action == "init" else "list"], check=True)
+        save(profile)
+    elif action == "backup":
+        source = pick(t("Select a folder to back up", "Выберите папку для копирования"))
+        print(source, "→", folder / "OmaChrono", flush=True)
+        if subprocess.call(["gum", "confirm", t("Start backup?", "Начать копирование?"),
+                            "--affirmative", t("Start", "Начать"), "--negative", t("Cancel", "Отмена")]):
+            return
+        subprocess.run(cli + ["backup", str(source)], check=True)
+        profile["last"] = int(time.time() * 1000)
+        save(profile)
+    elif action == "restore":
+        subprocess.run(cli + ["list"], check=True)
+        snapshot = input(t("Snapshot ID > ", "ID копии > ")).strip()
+        if not snapshot:
+            return
+        parent = pick(t("Where to create the recovery folder?", "Где создать папку восстановления?"))
+        target = parent / time.strftime("OmaChrono-Restore-%Y%m%d-%H%M%S")
+        subprocess.run(cli + ["restore", snapshot, str(target)], check=True)
+        print(target)
+    elif action in ("list", "check"):
+        subprocess.run(cli + [action], check=True)
+    else:
+        raise ValueError("Unknown action")
+    print(t("Done", "Готово"))
+
+
+if __name__ == "__main__":
+    try:
+        try:
+            main(sys.argv[1])
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+            print(t("Operation failed", "Операция не выполнена"), exc)
+            sys.exit(1)
+        finally:
+            if sys.stdin.isatty() and sys.exc_info()[0] is not KeyboardInterrupt:
+                input(t("Press Enter to close", "Enter — закрыть"))
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)

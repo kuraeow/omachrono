@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 32 32" role="img" aria-labelledby="title" shape-rendering="crispEdges">
+  <title id="title">OmaChrono</title>
+  <rect width="32" height="32" fill="#000"/>
+<g transform="translate(7 4)"><g fill="#fff">
+    <path d="M0 0H18V2H17V5H16V7H14V9H12V11H11V13H12V15H14V17H16V19H17V22H18V24H0V22H1V19H2V17H4V15H6V13H7V11H6V9H4V7H2V5H1V2H0Z"/>
+    <path fill="#000" d="M4 2H14V5H13V6H12V7H11V8H10V10H8V8H7V7H6V6H5V5H4ZM8 14H10V16H11V17H12V18H13V19H14V22H4V19H5V18H6V17H7V16H8Z"/>
+    <path d="M5 4H13V5H12V6H11V7H10V8H8V7H7V6H6V5H5ZM8 15H10V16H8ZM8 18H10V19H12V20H13V22H5V20H6V19H8Z"/>
+  </g></g>
+</svg>
