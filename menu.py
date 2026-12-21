@@ -12,7 +12,7 @@ BEGIN = "\n  // BEGIN OmaChrono\n"
 END = "  // END OmaChrono\n"
 PROFILE = 'test -s "$HOME/.local/state/omachrono/panel.json"'
 VISIBLE = """jq -e 'any(.bar.layout[][]; .id == "kuraeow.omachrono")' "$HOME/.config/omarchy/shell.json" >/dev/null"""
-LAUNCH = 'omarchy-launch-tui --title=OmaChrono --app-id=org.omarchy.omachrono "$HOME/.local/lib/omachrono/panel" '
+LAUNCH = "omarchy-shell shell summon kuraeow.chrono-ui "
 
 
 def parse(text):
@@ -28,15 +28,13 @@ def rows(ru):
                             "searchTerms": ["OmaChrono", "backup", "бэкап", "резервное копирование"]}}
     words = json.loads((Path(__file__).parent / "plugin/kuraeow.omachrono/i18n" /
                         ("ru.json" if ru else "en.json")).read_text())
-    if ru:
-        words.update(connect="Подключить", restore="Восстановить", check="Проверить")
-    else:
-        words.update(connect="Open repository", restore="Restore")
-    for key, icon in [("backup","󰁯"), ("list","󰋚"), ("restore","󰦛"), ("check","󰳈"), ("schedule","󰥔"),
-                      ("init","󱘳"), ("connect","󰷏")]:
+    words["list"] = label("Restore", "Восстановить")
+    for key, icon in [("backup","󰁯"), ("list","󰋚"), ("settings","󰒓"), ("add","󱘳")]:
         row = {"icon": icon, "label": words[key], "action": LAUNCH + key}
-        if key not in ("init", "connect"):
-            row["when"] = PROFILE
+        if key == "list":
+            row["when"] = PROFILE + """ && jq -e '(.last // 0) > 0 or .hasHistory == true' "$HOME/.local/state/omachrono/panel.json" >/dev/null"""
+        else:
+            row["when"] = "! " + PROFILE if key == "add" else PROFILE
         result["omachrono." + key] = row
     result["omachrono.indicator"] = {
         "icon": "󰔟", "label": label("Show on bar", "На панели"), "checked": VISIBLE,

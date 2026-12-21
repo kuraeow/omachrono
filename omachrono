@@ -16,9 +16,11 @@ def main():
     parser.add_argument("--volume", help=argparse.SUPPRESS)
     parser.add_argument("--fingerprint", help=argparse.SUPPRESS)
     parser.add_argument("--insecure-no-password", action="store_true", help="use an empty password for disposable tests only")
+    parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("init", help="create a new encrypted repository")
     commands.add_parser("list", help="list available snapshots")
+    commands.add_parser("passwd", help=argparse.SUPPRESS)
     commands.add_parser("check", help="verify repository structure")
     backup = commands.add_parser("backup")
     backup.add_argument("source", type=Path, nargs="+")
@@ -40,6 +42,8 @@ def main():
     # Resolve user paths before entering the storage directory. Keep Restic
     # anchored there even if a removable filesystem is detached later.
     command = [restic, "--repo", "./OmaChrono"]
+    if args.json:
+        command.append("--json")
     if args.insecure_no_password:
         command.append("--insecure-no-password")
     if args.action == "init":
@@ -53,8 +57,8 @@ def main():
             sources = []
             for raw in args.source:
                 source = raw.expanduser().resolve(strict=True)
-                if not source.is_dir() or repo.is_relative_to(source) or source.is_relative_to(repo):
-                    parser.error("choose directories separate from the repository")
+                if not (source.is_dir() or source.is_file()) or repo.is_relative_to(source) or source.is_relative_to(repo):
+                    parser.error("choose files or directories separate from the repository")
                 if not any(source.is_relative_to(p) for p in sources):
                     sources = [p for p in sources if not p.is_relative_to(source)]
                     sources.append(source)
@@ -71,6 +75,8 @@ def main():
                 parser.error("choose a new directory outside the repository")
             target = parent / target.name
             command += ["restore", args.snapshot, "--target", str(target), "--verify"]
+        elif args.action == "passwd":
+            command += ["key", "passwd", "--new-password-file", "/dev/stdin"]
         elif args.action == "list":
             command += ["snapshots", "--tag", "omachrono"]
         else:
@@ -87,6 +93,8 @@ def main():
             parser.error("repository changed, reconnect the original repository")
     if args.action == "restore":
         target.mkdir(mode=0o700)
+    if args.action == "backup":
+        os.execv(restic, command)
     return subprocess.run(command).returncode
 
 

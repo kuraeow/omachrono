@@ -12,7 +12,8 @@ import time
 
 sys.dont_write_bytecode = True
 import schedule
-from volumes import drives, fingerprint, identity
+import inventory
+from volumes import drives, fingerprint, identity, minimum_bytes, unmounted, saved_shares
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -52,61 +53,121 @@ def choose(header, labels, selected=None):
     return [options.index(row) for row in answer.stdout.splitlines()]
 
 
+def amount(size, up=False):
+    unit = 2**30 if size >= 2**30 else 2**20
+    suffix = t("GiB", "ГиБ") if unit == 2**30 else t("MiB", "МиБ")
+    return f"{((size * 10 + (unit - 1 if up else 0)) // unit) / 10:.1f} {suffix}"
+
+
+def capacity(path, required):
+    stats = os.statvfs(path)
+    if stats.f_flag & os.ST_RDONLY or not os.access(path, os.W_OK | os.X_OK):
+        raise PermissionError(path)
+    free = stats.f_bavail * stats.f_frsize
+    repo = path / "OmaChrono"
+    existing = (repo / "config").is_file() or (
+        path.name == "OmaChrono" and (path / "config").is_file())
+    short = 0 if existing else max(0, required - free)
+    return free, short, existing
+
+
+def network(address=""):
+    from urllib.parse import urlsplit, quote, unquote
+    if not address:
+        address = input(t("Server/share > ", "Адрес сервера и папка (сервер/папка) > ")).strip()
+    if not address:
+        raise KeyboardInterrupt
+    address = address.replace("\\", "/")
+    if "://" not in address:
+        address = "smb://" + address.lstrip("/")
+    url = urlsplit(address)
+    if (url.scheme != "smb" or not url.hostname or url.username is not None or url.query or
+            url.fragment or not url.path.strip("/") or not unquote(address).isprintable()
+            or any(ch.isspace() for ch in url.netloc) or "%" in url.netloc):
+        raise ValueError(t("Use server/share without credentials", "Введите сервер/папка без логина и пароля"))
+    url = url._replace(path=quote(unquote(url.path)))
+    print("SMB · " + url.netloc + unquote(url.path), flush=True)
+    user = input(t("User > ", "Пользователь > ")).strip()
+    if not user:
+        raise KeyboardInterrupt
+    uri = url._replace(netloc=quote(user, safe="") + "@" + url.netloc).geturl()
+    subprocess.run(["gio", "mount", uri], check=True)
+
+
 def destination(action):
-    roots, labels = [], []
-    for path in drives(HOME):
-        try:
-            volume = identity(path)
-            free = shutil.disk_usage(path).free / 2**30
-        except (OSError, ValueError, subprocess.CalledProcessError):
+    required = minimum_bytes(HOME)
+    while True:
+        roots, labels, blocked = [], [], []
+        mounted = drives(HOME)
+        for path, name in mounted.items():
+            try:
+                volume = identity(path)
+                free, short, existing = capacity(path, required)
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                continue
+            if name.startswith("//"):
+                name = "SMB · " + name[2:]
+            label = f"{name} · " + t("free ", "свободно ") + amount(free)
+            if short:
+                blocked.append(label + t(" · short by ", " · не хватает ") + amount(short, True))
+                continue
+            if existing:
+                label += t(" · existing backups", " · хранилище найдено")
+            labels.append(label)
+            roots.append((path, volume))
+        saved = saved_shares(HOME, mounted)
+        for share in saved:
+            labels.append("SMB · " + share[2:] + t(" · Connect", " · Подключить"))
+        offline = unmounted()
+        for device, name, size, transport in offline:
+            prefix = "USB · " if transport == "usb" else ""
+            labels.append(prefix + name + " · " + amount(size) + t(" · Mount", " · Подключить"))
+        labels.append(t("Connect network share…", "Подключить сетевую папку…"))
+        header = t("Add Backup Disk", "Добавить резервный диск")
+        header += t("\nFirst backup requires about ", "\nДля первой копии нужно около ") + amount(required, True)
+        if blocked:
+            header += t("\n\nUnavailable\n", "\n\nНедоступно\n") + "\n".join(blocked) + "\n"
+        index, = choose(header, labels)
+        if index == len(labels) - 1:
+            network()
             continue
-        name = t("Home", "Домашняя папка") if path == HOME else path.name
-        labels.append(f"{name} · {free:.1f} " + t("GiB free", "ГиБ свободно") + f" · {path}")
-        roots.append((path, volume))
-    labels.append(t("Browse for a folder…", "Выбрать другую папку…"))
-    index, = choose(t("Backup destination", "Где хранить копии"), labels)
-    if index == len(roots):
-        path = pick(t("Select storage folder", "Выберите папку хранилища"))
-        volume = identity(path)
-    else:
+        if index >= len(roots):
+            offset = index - len(roots)
+            if offset < len(saved):
+                network(saved[offset])
+                continue
+            device = offline[offset - len(saved)][0]
+            subprocess.run(["udisksctl", "mount", "-b", device], check=True)
+            continue
         root, volume = roots[index]
         path = root.resolve(strict=True)
         if identity(path) != volume:
             raise ValueError(t("Drive changed. Select it again.", "Диск сменился. Выберите его заново."))
-    if action == "connect" and path.name == "OmaChrono" and (path / "config").is_file():
+        if capacity(path, required)[1]:
+            continue
+        break
+    if action in ("add", "connect") and path.name == "OmaChrono" and (
+            (path / "config").exists() or (path / "snapshots").exists() or (path / "keys").exists()):
         path = path.parent
+        if identity(path) != volume:
+            raise ValueError(t("Select the mounted parent folder", "Выберите подключённую родительскую папку"))
+    if action == "init" and path.is_relative_to(HOME):
+        raise ValueError(t("Choose storage outside your home folder", "Выберите хранилище вне домашней папки"))
     return path, volume
 
 
 def sources(profile):
-    selected = list(map(Path, profile.get("sources", [])))
-    common = [HOME / name for name in ("Documents", "Pictures", "Videos", "Music", "Work",
-                                      "Projects", "Desktop", "Downloads")]
-    folders = list(dict.fromkeys(selected + [p for p in common if p.is_dir() and not p.is_symlink()]))
-    skip = profile.get("skip_caches", True)
-    while True:
-        labels = ["~/" + str(p.relative_to(HOME)) if p.is_relative_to(HOME) else str(p) for p in folders]
-        labels += [t("Add folder…", "Добавить папку…"), t("Skip caches", "Пропускать кеши")]
-        checked = [i for i, p in enumerate(folders) if p in selected]
-        if skip:
-            checked.append(len(folders)+1)
-        ids = choose(t("Folders · X to select, Enter to continue",
-                       "Папки · X — выбор, Enter — далее"), labels, checked)
-        selected = [p for i, p in enumerate(folders) if i in ids]
-        skip = len(folders)+1 in ids
-        if len(folders) in ids:
-            new = pick(t("Add folder", "Добавить папку"))
-            if new not in folders:
-                folders.append(new)
-            if new not in selected:
-                selected.append(new)
-        elif selected:
-            for path in selected:
-                if path.resolve(strict=True) != path or not path.is_dir():
-                    raise ValueError(t("Source folder changed", "Папка изменилась") + f" · {path}")
-            return selected, skip
-        else:
-            print(t("Select at least one folder", "Выберите хотя бы одну папку"))
+    print(t("Home, application data, package inventory and selected system settings. Includes private keys and sessions.",
+            "Домашняя папка, данные программ, список пакетов и часть настроек /etc. Включая ключи и сеансы."),
+          flush=True)
+    return [HOME], True
+
+
+def run_backup(cli, paths, skip, **kwargs):
+    if str(HOME) in paths:
+        paths = [*paths, *inventory.record(HOME)]
+    subprocess.run(cli + ["backup"] + (["--skip-caches"] if skip else []) + paths,
+                   check=True, **kwargs)
 
 
 def save(profile):
@@ -126,11 +187,14 @@ def configure(profile, cli):
     kind = kinds[i]
     if kind == "off":
         schedule.configure(None)
+        schedule.remember(profile)
         profile.pop("schedule", None)
         save(profile)
         if shutil.which("secret-tool"):
             subprocess.run(["secret-tool", "clear", *schedule.key(profile)], timeout=20)
         return
+    if Path(profile["storage"]).resolve().is_relative_to(HOME):
+        raise ValueError(t("Choose storage outside your home folder", "Выберите хранилище вне домашней папки"))
     if not shutil.which("secret-tool"):
         raise ValueError(t("Install libsecret to use the keyring", "Установите libsecret для доступа к связке ключей"))
     day = clock = ""
@@ -141,7 +205,7 @@ def configure(profile, cli):
     if kind != "hourly":
         clock = input(t("Local time HH:MM > ", "Местное время ЧЧ:ММ > ")).strip()
     when = schedule.calendar(kind, clock, day)
-    chosen, skip = sources(profile.get("schedule", profile))
+    chosen, skip = sources(profile)
     for source in chosen:
         print("  ", source)
     print("→", profile["storage"], "·", when, flush=True)
@@ -155,7 +219,9 @@ def configure(profile, cli):
     subprocess.run(cli + ["list"], env=dict(os.environ, RESTIC_PASSWORD=secret),
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
     schedule.store(profile, secret)
+    schedule.remember(profile)
     profile["schedule"] = dict(kind=kind, when=when, sources=list(map(str, chosen)), skip_caches=skip)
+    schedule.remember(profile)
     previous = json.loads(PROFILE.read_text())
     save(profile)
     try:
@@ -169,18 +235,6 @@ def configure(profile, cli):
         raise
 
 
-def scheduled(profile, cli):
-    plan = profile["schedule"]
-    paths = plan["sources"]
-    if not paths or any(not Path(p).is_dir() or Path(p).resolve() != Path(p) for p in paths):
-        raise ValueError(t("Source unavailable", "Папка для копирования недоступна"))
-    env = dict(os.environ, RESTIC_PASSWORD=schedule.password(profile))
-    subprocess.run(cli + ["backup"] + (["--skip-caches"] if plan["skip_caches"] else []) + paths,
-                   env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
-    profile["last"] = int(time.time() * 1000)
-    save(profile)
-
-
 def main(action):
     os.umask(0o077)
     print("󰔟  OmaChrono\n", flush=True)
@@ -188,11 +242,20 @@ def main(action):
     lock = PROFILE.with_suffix(".lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     previous = json.loads(PROFILE.read_text()) if PROFILE.exists() else {}
-    if action == "scheduled" and not previous.get("schedule"):
+    if action == "scheduled":
+        if previous.get("schedule"):
+            import desktop
+            result = desktop.backup(previous, scheduled=True)
+            if shutil.which("notify-send") and __name__ == "__main__":
+                message = (t("Backup stopped", "Копирование остановлено") if result["message"] == "cancelled"
+                           else t("Backup created", "Резервная копия создана"))
+                subprocess.run(["notify-send", "OmaChrono", message])
         return
-    if action in ("init", "connect") and previous.get("schedule"):
+    if action in ("add", "init", "connect") and previous.get("schedule"):
         raise ValueError(t("Turn off the schedule before switching repositories",
                            "Выключите расписание перед сменой хранилища"))
+    if action == "backup" and Path(previous["storage"]).resolve().is_relative_to(HOME):
+        raise ValueError(t("Choose storage outside your home folder", "Выберите хранилище вне домашней папки"))
     if action == "schedule":
         if not previous.get("fingerprint"):
             raise ValueError(t("Reconnect the repository", "Откройте хранилище заново"))
@@ -212,9 +275,18 @@ def main(action):
             raise KeyboardInterrupt
         subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "restic"], check=True)
         subprocess.run(["restic", "version"], check=True)
-    if action in ("init", "connect"):
+    if action in ("add", "init", "connect"):
         folder, volume = destination(action)
+        if action == "add":
+            repo = folder / "OmaChrono"
+            if repo.is_symlink() or (repo.exists() and (
+                    not (repo / "config").is_file() or (repo / "config").is_symlink())):
+                raise ValueError(t("Cannot open existing OmaChrono folder. Nothing was overwritten.",
+                                   "Не удалось открыть папку OmaChrono. Данные не перезаписаны."))
+            action = "connect" if repo.exists() else "init"
         if action == "init":
+            if folder.is_relative_to(HOME):
+                raise ValueError(t("Choose storage outside your home folder", "Выберите хранилище вне домашней папки"))
             print(t("Keep the password outside this computer.", "Сохраните пароль отдельно от компьютера."), flush=True)
             if subprocess.call(["gum", "confirm", t("Create ", "Создать ") + str(folder / "OmaChrono") + "?",
                                 "--affirmative", t("Create", "Создать"), "--negative", t("Cancel", "Отмена")]):
@@ -239,8 +311,6 @@ def main(action):
             raise ValueError(t("Drive changed", "Диск сменился"))
         profile["fingerprint"] = fingerprint(folder)
         save(profile)
-    elif action == "scheduled":
-        scheduled(profile, cli)
     elif action == "backup":
         chosen, skip = sources(profile)
         for source in chosen:
@@ -252,7 +322,7 @@ def main(action):
                             "--affirmative", t("Start", "Начать"), "--negative", t("Cancel", "Отмена")]):
             return
         paths = list(map(str, chosen))
-        subprocess.run(cli + ["backup"] + (["--skip-caches"] if skip else []) + paths, check=True)
+        run_backup(cli, paths, skip)
         profile.update(sources=paths, skip_caches=skip)
         profile["last"] = int(time.time() * 1000)
         save(profile)
@@ -278,8 +348,8 @@ if __name__ == "__main__":
             main(sys.argv[1])
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             if sys.argv[1] == "scheduled" and shutil.which("notify-send"):
-                subprocess.run(["notify-send", "OmaChrono", t("Backup failed. Check the drive and keyring.",
-                    "Копия не создана. Проверьте диск и связку ключей.")])
+                subprocess.run(["notify-send", "OmaChrono", t("Backup failed. Open OmaChrono for details.",
+                    "Копия не создана. Подробности в OmaChrono.")])
             print(t("Operation failed", "Операция не выполнена"), exc)
             sys.exit(1)
         finally:

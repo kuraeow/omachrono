@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1, "id": "kuraeow.chrono-ui", "name": "OmaChrono",
+  "author": "kuraeow", "version": "0.2.0", "description": "Backup and recovery dialogs",
+  "kinds": ["overlay"], "keepLoaded": true, "entryPoints": {"overlay": "Dialog.qml"}
+}
