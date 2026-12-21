@@ -11,7 +11,7 @@ if ! command -v restic >/dev/null; then
 fi
 restic version
 install -Dm755 -t "$lib" omachrono panel
-install -Dm644 -t "$lib" volumes.py
+install -Dm644 -t "$lib" volumes.py schedule.py
 install -Dm644 -t "$plugin/i18n" plugin/kuraeow.omachrono/i18n/*.json
 install -Dm644 -t "$plugin" plugin/kuraeow.omachrono/{Chrono.qml,manifest.json}
 omarchy-shell shell reloadPlugins

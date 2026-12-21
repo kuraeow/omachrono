@@ -32,7 +32,7 @@ def rows(ru):
         words.update(connect="Подключить", restore="Восстановить", check="Проверить")
     else:
         words.update(connect="Open repository", restore="Restore")
-    for key, icon in [("backup","󰁯"), ("list","󰋚"), ("restore","󰦛"), ("check","󰳈"),
+    for key, icon in [("backup","󰁯"), ("list","󰋚"), ("restore","󰦛"), ("check","󰳈"), ("schedule","󰥔"),
                       ("init","󱘳"), ("connect","󰷏")]:
         row = {"icon": icon, "label": words[key], "action": LAUNCH + key}
         if key not in ("init", "connect"):

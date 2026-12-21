@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Interactive actions for the Omarchy shell panel."""
+import fcntl
+import getpass
 import json
 import os
 from pathlib import Path
@@ -9,6 +11,7 @@ import sys
 import time
 
 sys.dont_write_bytecode = True
+import schedule
 from volumes import drives, fingerprint, identity
 
 HERE = Path(__file__).resolve().parent
@@ -114,9 +117,89 @@ def save(profile):
     tmp.replace(PROFILE)
 
 
+def configure(profile, cli):
+    kinds = ["hourly", "daily", "weekly", "off"]
+    labels = (["Каждый час", "Ежедневно", "Еженедельно", "Выключить"] if RU else
+              ["Hourly", "Daily", "Weekly", "Off"])
+    current = profile.get("schedule", {}).get("when", t("Off", "Выключено"))
+    i, = choose(t("Schedule", "Расписание") + " · " + current, labels)
+    kind = kinds[i]
+    if kind == "off":
+        schedule.configure(None)
+        profile.pop("schedule", None)
+        save(profile)
+        if shutil.which("secret-tool"):
+            subprocess.run(["secret-tool", "clear", *schedule.key(profile)], timeout=20)
+        return
+    if not shutil.which("secret-tool"):
+        raise ValueError(t("Install libsecret to use the keyring", "Установите libsecret для доступа к связке ключей"))
+    day = clock = ""
+    if kind == "weekly":
+        days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        d, = choose(t("Day", "День недели"), ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"] if RU else days)
+        day = days[d]
+    if kind != "hourly":
+        clock = input(t("Local time HH:MM > ", "Местное время ЧЧ:ММ > ")).strip()
+    when = schedule.calendar(kind, clock, day)
+    chosen, skip = sources(profile.get("schedule", profile))
+    for source in chosen:
+        print("  ", source)
+    print("→", profile["storage"], "·", when, flush=True)
+    if subprocess.call(["gum", "confirm", t("Store the repository password in your desktop keyring and enable backups?",
+            "Сохранить пароль в связке ключей и включить копирование?"), "--default=false",
+            "--affirmative", t("Enable", "Включить"), "--negative", t("Cancel", "Отмена")]):
+        raise KeyboardInterrupt
+    secret = getpass.getpass(t("Restic password: ", "Пароль Restic: "))
+    if not secret:
+        raise ValueError(t("A password is required", "Нужен пароль хранилища"))
+    subprocess.run(cli + ["list"], env=dict(os.environ, RESTIC_PASSWORD=secret),
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+    schedule.store(profile, secret)
+    profile["schedule"] = dict(kind=kind, when=when, sources=list(map(str, chosen)), skip_caches=skip)
+    previous = json.loads(PROFILE.read_text())
+    save(profile)
+    try:
+        schedule.configure(when)
+    except Exception:
+        save(previous)
+        if previous.get("schedule"):
+            schedule.configure(previous["schedule"]["when"])
+        else:
+            schedule.configure(None)
+        raise
+
+
+def scheduled(profile, cli):
+    plan = profile["schedule"]
+    paths = plan["sources"]
+    if not paths or any(not Path(p).is_dir() or Path(p).resolve() != Path(p) for p in paths):
+        raise ValueError(t("Source unavailable", "Папка для копирования недоступна"))
+    env = dict(os.environ, RESTIC_PASSWORD=schedule.password(profile))
+    subprocess.run(cli + ["backup"] + (["--skip-caches"] if plan["skip_caches"] else []) + paths,
+                   env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+    profile["last"] = int(time.time() * 1000)
+    save(profile)
+
+
 def main(action):
     os.umask(0o077)
     print("󰔟  OmaChrono\n", flush=True)
+    PROFILE.parent.mkdir(parents=True, exist_ok=True)
+    lock = PROFILE.with_suffix(".lock").open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    previous = json.loads(PROFILE.read_text()) if PROFILE.exists() else {}
+    if action == "scheduled" and not previous.get("schedule"):
+        return
+    if action in ("init", "connect") and previous.get("schedule"):
+        raise ValueError(t("Turn off the schedule before switching repositories",
+                           "Выключите расписание перед сменой хранилища"))
+    if action == "schedule":
+        if not previous.get("fingerprint"):
+            raise ValueError(t("Reconnect the repository", "Откройте хранилище заново"))
+        cli = [str(HERE / "omachrono"), "--storage", previous["storage"], "--volume", previous["volume"],
+               "--fingerprint", previous["fingerprint"]]
+        configure(previous, cli)
+        return
     if not shutil.which("restic"):
         question = t("Restic is missing. Install it with pacman?",
                      "Restic не найден. Установить через pacman?")
@@ -138,7 +221,7 @@ def main(action):
                 return
         profile = {"storage": str(folder), "volume": volume, "last": 0}
     else:
-        profile = json.loads(PROFILE.read_text())
+        profile = previous
         folder = Path(profile["storage"])
         if not profile.get("volume") or not profile.get("fingerprint"):
             raise ValueError(t("Reconnect your repository to verify its drive",
@@ -156,6 +239,8 @@ def main(action):
             raise ValueError(t("Drive changed", "Диск сменился"))
         profile["fingerprint"] = fingerprint(folder)
         save(profile)
+    elif action == "scheduled":
+        scheduled(profile, cli)
     elif action == "backup":
         chosen, skip = sources(profile)
         for source in chosen:
@@ -191,7 +276,10 @@ if __name__ == "__main__":
     try:
         try:
             main(sys.argv[1])
-        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            if sys.argv[1] == "scheduled" and shutil.which("notify-send"):
+                subprocess.run(["notify-send", "OmaChrono", t("Backup failed. Check the drive and keyring.",
+                    "Копия не создана. Проверьте диск и связку ключей.")])
             print(t("Operation failed", "Операция не выполнена"), exc)
             sys.exit(1)
         finally:

@@ -15,6 +15,7 @@ def main():
                         help="existing directory on a mounted volume")
     parser.add_argument("--volume", help=argparse.SUPPRESS)
     parser.add_argument("--fingerprint", help=argparse.SUPPRESS)
+    parser.add_argument("--insecure-no-password", action="store_true", help="use an empty password for disposable tests only")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("init", help="create a new encrypted repository")
     commands.add_parser("list", help="list available snapshots")
@@ -39,6 +40,8 @@ def main():
     # Resolve user paths before entering the storage directory. Keep Restic
     # anchored there even if a removable filesystem is detached later.
     command = [restic, "--repo", "./OmaChrono"]
+    if args.insecure_no_password:
+        command.append("--insecure-no-password")
     if args.action == "init":
         if repo.exists():
             parser.error("OmaChrono already exists here")

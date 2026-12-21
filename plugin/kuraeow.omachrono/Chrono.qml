@@ -14,11 +14,12 @@ Panel {
   readonly property color ink: Commons.Color.popups.text
   property string storage: ""
   property double lastBackup: 0
+  property string cadence: "manual"
   property int cursor: 0
   property bool switching: false
   readonly property bool setup: !storage || switching
-  readonly property var actions: setup ? ["init", "connect"] : ["backup", "list", "restore", "check", "change"]
-  readonly property var icons: ({"init":"󱘳","connect":"󰷏","backup":"󰁯","list":"󰋚","restore":"󰦛","check":"󰳈","change":"󰋊"})
+  readonly property var actions: setup ? ["init", "connect"] : ["backup", "list", "restore", "check", "schedule", "change"]
+  readonly property var icons: ({"schedule":"󰥔","init":"󱘳","connect":"󰷏","backup":"󰁯","list":"󰋚","restore":"󰦛","check":"󰳈","change":"󰋊"})
   Commons.Translations { id: words; directory: Qt.resolvedUrl("i18n") }
   FileView {
     id: profile
@@ -29,6 +30,7 @@ Panel {
     onLoaded: {
       try {
         const data = JSON.parse(text())
+        root.cadence = data.schedule && ["hourly", "daily", "weekly"].includes(data.schedule.kind) ? data.schedule.kind : "manual"
         root.storage = typeof data.storage === "string" ? data.storage.slice(0,4096) : ""
         root.lastBackup = Number.isSafeInteger(data.last) && data.last > 0 && data.last <= Date.now() ? data.last : 0
       } catch (e) { root.storage = ""; root.lastBackup = 0 }
@@ -87,7 +89,7 @@ Panel {
           width: parent.width
           height: title.implicitHeight + Style.space(6)
           Label { id: title; text: "OmaChrono"; font.bold: true; font.pixelSize: Style.font.heading }
-          Label { anchors.right: parent.right; anchors.baseline: title.baseline; opacity: 0.65; text: words.t(root.setup ? "title" : "manual") }
+          Label { anchors.right: parent.right; anchors.baseline: title.baseline; opacity: 0.65; text: words.t(root.setup ? "title" : root.cadence) }
         }
         Label {
           width: parent.width

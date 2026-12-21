@@ -9,6 +9,10 @@
   "check": "Check repository",
   "change": "Switch repository",
   "manual": "Manual",
-  "last": "Last backup from panel",
-  "none": "None yet"
+  "last": "Last backup",
+  "none": "None yet",
+  "schedule": "Schedule",
+  "hourly": "Hourly",
+  "daily": "Daily",
+  "weekly": "Weekly"
 }

@@ -28,3 +28,15 @@ mv "$store/OmaChrono" "$tmp/disconnected"
 reject backup "$source_dir"
 test ! -e "$store/OmaChrono"
 echo "Round trip passed"
+
+# A separate disposable repository with an empty password.
+unset RESTIC_PASSWORD
+mkdir "$tmp/empty-password"
+empty() { ./omachrono --storage "$tmp/empty-password" --insecure-no-password "$@"; }
+empty init
+empty backup "$source_dir"
+empty check
+id=$(restic -r "$tmp/empty-password/OmaChrono" --insecure-no-password snapshots --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["short_id"])')
+empty restore "$id" "$tmp/empty-recovered"
+cmp "$source_dir/.example" "$tmp/empty-recovered$source_dir/.example"
+echo "Empty-password restore passed"

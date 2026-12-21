@@ -8,7 +8,7 @@ for ru in (True, False):
         rows = menu.parse(installed)
         assert set(rows) - set(menu.parse(source)) == set(menu.rows(ru))
         assert "learn" not in rows and "system" not in rows
-        for action in ("backup", "list", "restore", "check"):
+        for action in ("backup", "list", "restore", "check", "schedule"):
             assert rows["omachrono." + action]["when"] == menu.PROFILE
 
 for conflict in ('{"omachrono":{}}', '{"items":{}}', '{' + menu.BEGIN + '}'):
