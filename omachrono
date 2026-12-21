@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Encrypted directory backups and staged recovery for Omarchy."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--storage", type=Path, required=True,
+                        help="existing directory on a mounted volume")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("init", help="create a new encrypted repository")
+    commands.add_parser("list", help="list available snapshots")
+    commands.add_parser("check", help="verify repository structure")
+    commands.add_parser("backup").add_argument("source", type=Path)
+    restore = commands.add_parser("restore", help="recover into a new directory")
+    restore.add_argument("snapshot", help="snapshot ID from list")
+    restore.add_argument("target", type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    storage = args.storage.expanduser().resolve(strict=True)
+    if not storage.is_dir():
+        parser.error("storage must be a directory")
+    repo = storage / "OmaChrono"
+    if repo.is_symlink():
+        parser.error("repository must not be a symbolic link")
+    command = ["restic", "--repo", str(repo)]
+    if args.action == "init":
+        if repo.exists():
+            parser.error("OmaChrono already exists here")
+        command += ["init"]
+    else:
+        if not (repo / "config").is_file():
+            parser.error("repository missing, check the drive or network mount")
+        if args.action == "backup":
+            source = args.source.expanduser().resolve(strict=True)
+            if not source.is_dir() or repo.is_relative_to(source) or source.is_relative_to(repo):
+                parser.error("choose a directory separate from the repository")
+            command += ["backup", "--tag", "omachrono", str(source)]
+        elif args.action == "restore":
+            if not re.fullmatch("[a-f0-9]{8,64}", args.snapshot):
+                parser.error("select a snapshot ID from list")
+            target = args.target.expanduser()
+            parent = target.parent.resolve(strict=True)
+            if parent.is_relative_to(repo) or target.name in ("", "..", "."):
+                parser.error("choose a new directory outside the repository")
+            target = parent / target.name
+            target.mkdir(mode=0o700)
+            command += ["restore", args.snapshot, "--target", str(target), "--verify"]
+        elif args.action == "list":
+            command += ["snapshots", "--tag", "omachrono"]
+        else:
+            command += ["check"]
+    return subprocess.run(command).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as error:
+        sys.exit(f"omachrono: {error}")

@@ -1,0 +1,12 @@
+name: Restore test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    steps:
+      - run: pacman -Syu --noconfirm git python restic
+      - uses: actions/checkout@v4
+      - run: tests/roundtrip.sh
