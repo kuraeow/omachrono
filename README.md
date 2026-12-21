@@ -6,20 +6,26 @@
 
 ## Omarchy panel
 
-With Python 3.10+, restic and gum installed, run the following from this checkout as your desktop user.
+Run the installer as your desktop user with Python 3.10+, gum and jq installed. If `restic` is missing from your PATH, the installer uses `sudo pacman -S --needed --noconfirm restic`. Only package installation requires administrator privileges.
 
 ```sh
 ./install-panel.sh
 ```
 
-The installer copies the helper to `~/.local/lib/omachrono` and the shell plugin to `~/.config/omarchy/plugins/kuraeow.omachrono`. It adds an hourglass beside the clock group. Open it with a click, use the arrow keys and Enter to select an action, and press Escape to go back. The panel follows your theme and supports English and Russian.
+If Restic is removed later, the panel asks before reinstalling it. Cancel to leave your data untouched. The CLI exits with installation instructions and never invokes sudo.
 
-- **Create repository** opens a terminal folder picker. Select the parent directory on a mounted drive. Check the mount first and keep the password somewhere safe.
+The installer copies the helper to `~/.local/lib/omachrono` and the shell plugin to `~/.config/omarchy/plugins/kuraeow.omachrono`. It places an hourglass after the update indicator and adds **Backup** to the end of the Omarchy menu. Open it with a click, use the arrow keys and Enter to select an action, and press Escape to go back. The panel follows your theme and supports English and Russian.
+
+Use **Backup → Show on bar** to hide or show the hourglass. The menu remains available either way. Before a repository is connected, only setup and visibility options appear. Menu labels follow the Omarchy language at installation. Run `python3 menu.py && omarchy menu refresh` after changing language. To remove just the menu extension, run `python3 menu.py --remove && omarchy menu refresh`.
+
+- **Create repository** opens a terminal folder picker. Choose a mounted drive with its available space or browse for a custom parent directory. Keep the password somewhere safe.
 - **Open existing repository** lets you reconnect on a new installation. Choose the OmaChrono folder or its parent.
-- **Back up now** asks for a source folder on each run. Backups are manual in this version.
+- **Back up now** lets you select several directories for one snapshot. Press X to toggle a row and Enter to continue. Select **Add folder** to browse outside the list. The panel remembers successful selections. **Skip caches** excludes `.cache` directories and caches marked with a valid `CACHEDIR.TAG`. Backups are manual.
 - **Restore to a new folder** lists snapshot IDs. Enter one, then choose where to put the recovered tree. Restic may prompt twice, once for listing and once for recovery.
 
-The panel stores the selected path and last successful panel backup time in `~/.local/state/omachrono/panel.json`. It does not save the password. No web service is needed.
+The panel checks the drive UUID and a fingerprint of the Restic configuration before use. For mounts without a UUID it checks the mount source, type and path instead of a UUID. After changing mount paths or upgrading an older profile, open the existing repository again. The standalone CLI uses the path you supply.
+
+The panel stores the selected paths, storage identity, cache setting and last successful panel backup time in `~/.local/state/omachrono/panel.json`. It does not save the password. No web service is needed.
 
 ## Try the CLI with a test folder
 
@@ -28,7 +34,7 @@ Use Python 3.10+ and [restic](https://restic.net/) on Linux. No Backrest service
 ```sh
 storage="/path/to/mounted/drive"
 ./omachrono --storage "$storage" init
-./omachrono --storage "$storage" backup "$HOME/Documents"
+./omachrono --storage "$storage" backup --skip-caches "$HOME/Documents" "$HOME/Pictures"
 ./omachrono --storage "$storage" list
 ./omachrono --storage "$storage" check
 ```
@@ -45,18 +51,18 @@ Mount the original storage, get this CLI and restic, and run `list` with the sam
 
 Replace `0123abcd` with your ID. The recovered folder preserves the original absolute path beneath it. For example, look for your documents under `~/Recovered/home/<user>/Documents`. Inspect the result before moving files back. If restoration fails, the new folder may contain partial results.
 
-You can also open the repository directly with restic. Only back up trusted sources and restore from trusted repositories. The current CLI runs with your user permissions and includes hidden files. Avoid sources containing mounted volumes or credentials you do not intend to archive.
+You can also open the repository directly with restic. Only back up trusted sources and restore from trusted repositories. The CLI runs with your user permissions and includes hidden files by default. Avoid sources containing mounted volumes or credentials you do not intend to archive.
 
 ## Roadmap
 
 - One installable package with restic as a dependency.
 - Hourly through monthly presets, custom schedules and optional backup on drive connection.
-- Local folders, USB drives, internal disks and mounted network shares. Validate each filesystem and detect the expected device before writing. Only local test directories have been exercised so far.
+- Test removable drives and mounted network shares on more filesystems. Recovery tests currently use local directories.
 - Exclusions, configurable retention, notifications and verification.
 - A migration assistant for a clean Omarchy install. Preview package manifests, settings and personal files before applying changes. Test on a disposable VM before relying on recovery.
 
 ## Development
 
-Run `tests/roundtrip.sh` and `tests/panel.sh` with restic installed. The tests use disposable directories and scripted picker choices. They verify that an older revision can be recovered without overwriting the newer one.
+Run `tests/installer.sh` to check dependency installation in a disposable home. Run `tests/roundtrip.sh` and `tests/panel.sh` with restic installed. The tests use disposable directories and scripted picker choices. They verify that an older revision can be recovered without overwriting the newer one.
 
 Independent community project. Contributions and reproducible test reports are welcome.

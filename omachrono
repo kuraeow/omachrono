@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -12,15 +13,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage", type=Path, required=True,
                         help="existing directory on a mounted volume")
+    parser.add_argument("--volume", help=argparse.SUPPRESS)
+    parser.add_argument("--fingerprint", help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("init", help="create a new encrypted repository")
     commands.add_parser("list", help="list available snapshots")
     commands.add_parser("check", help="verify repository structure")
-    commands.add_parser("backup").add_argument("source", type=Path)
+    backup = commands.add_parser("backup")
+    backup.add_argument("source", type=Path, nargs="+")
+    backup.add_argument("--skip-caches", action="store_true")
     restore = commands.add_parser("restore", help="recover into a new directory")
     restore.add_argument("snapshot", help="snapshot ID from list")
     restore.add_argument("target", type=Path)
     args = parser.parse_args()
+    restic = shutil.which("restic")
+    if not restic:
+        parser.error("Restic is missing. Install it with sudo pacman -S restic")
     os.umask(0o077)
     storage = args.storage.expanduser().resolve(strict=True)
     if not storage.is_dir():
@@ -28,7 +36,9 @@ def main():
     repo = storage / "OmaChrono"
     if repo.is_symlink():
         parser.error("repository must not be a symbolic link")
-    command = ["restic", "--repo", str(repo)]
+    # Resolve user paths before entering the storage directory. Keep Restic
+    # anchored there even if a removable filesystem is detached later.
+    command = [restic, "--repo", "./OmaChrono"]
     if args.action == "init":
         if repo.exists():
             parser.error("OmaChrono already exists here")
@@ -37,10 +47,18 @@ def main():
         if not (repo / "config").is_file():
             parser.error("repository missing, check the drive or network mount")
         if args.action == "backup":
-            source = args.source.expanduser().resolve(strict=True)
-            if not source.is_dir() or repo.is_relative_to(source) or source.is_relative_to(repo):
-                parser.error("choose a directory separate from the repository")
-            command += ["backup", "--tag", "omachrono", str(source)]
+            sources = []
+            for raw in args.source:
+                source = raw.expanduser().resolve(strict=True)
+                if not source.is_dir() or repo.is_relative_to(source) or source.is_relative_to(repo):
+                    parser.error("choose directories separate from the repository")
+                if not any(source.is_relative_to(p) for p in sources):
+                    sources = [p for p in sources if not p.is_relative_to(source)]
+                    sources.append(source)
+            command += ["backup", "--tag", "omachrono"]
+            if args.skip_caches:
+                command += ["--exclude-caches", "--exclude", ".cache"]
+            command.extend(map(str, sources))
         elif args.action == "restore":
             if not re.fullmatch("[a-f0-9]{8,64}", args.snapshot):
                 parser.error("select a snapshot ID from list")
@@ -49,17 +67,28 @@ def main():
             if parent.is_relative_to(repo) or target.name in ("", "..", "."):
                 parser.error("choose a new directory outside the repository")
             target = parent / target.name
-            target.mkdir(mode=0o700)
             command += ["restore", args.snapshot, "--target", str(target), "--verify"]
         elif args.action == "list":
             command += ["snapshots", "--tag", "omachrono"]
         else:
             command += ["check"]
+    os.chdir(storage)
+    if Path("OmaChrono").is_symlink():
+        parser.error("repository must not be a symbolic link")
+    if args.volume or args.fingerprint:
+        sys.dont_write_bytecode = True
+        from volumes import identity, fingerprint
+        if args.volume and identity(Path.cwd()) != args.volume:
+            parser.error("storage device changed, reconnect the original drive")
+        if args.fingerprint and fingerprint(Path(".")) != args.fingerprint:
+            parser.error("repository changed, reconnect the original repository")
+    if args.action == "restore":
+        target.mkdir(mode=0o700)
     return subprocess.run(command).returncode
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except OSError as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"omachrono: {error}")

@@ -7,7 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base
     steps:
-      - run: pacman -Syu --noconfirm git python restic diffutils
+      - run: pacman -Syu --noconfirm git python restic diffutils util-linux jq
       - uses: actions/checkout@v6
+      - run: tests/installer.sh
+      - run: python3 -B -m tests.test_menu
+      - run: python3 -B -m tests.test_volumes
       - run: tests/roundtrip.sh
       - run: tests/panel.sh

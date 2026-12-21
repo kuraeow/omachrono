@@ -7,5 +7,5 @@
   "description": "Back up folders and recover earlier versions with restic",
   "kinds": ["bar-widget"],
   "entryPoints": {"barWidget": "Chrono.qml"},
-  "barWidget": {"displayName": "OmaChrono", "category": "Tools", "description": "Encrypted backups", "allowMultiple": false, "defaultSection": "centerBegin"}
+  "barWidget": {"displayName": "OmaChrono", "category": "Tools", "description": "Encrypted backups", "allowMultiple": false, "defaultSection": "centerEnd"}
 }

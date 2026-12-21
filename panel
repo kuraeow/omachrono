@@ -3,9 +3,13 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
+
+sys.dont_write_bytecode = True
+from volumes import drives, fingerprint, identity
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -30,6 +34,78 @@ def pick(label):
     return folder
 
 
+def choose(header, labels, selected=None):
+    args = ["gum", "choose", "--header", header, "--cursor.foreground", "7",
+            "--selected.foreground", "7"]
+    # Indices distinguish identical display names. Gum splits --selected on commas.
+    options = [f"{i+1}  {s.replace(',', '‚')}" for i, s in enumerate(labels)]
+    if selected is not None:
+        args += ["--no-limit", "--unselected-prefix", "□ ", "--selected-prefix", "✓ "]
+        if selected:
+            args += ["--selected", ",".join(options[i] for i in selected)]
+    answer = subprocess.run(args + ["--", *options], stdout=subprocess.PIPE, text=True)
+    if answer.returncode or not answer.stdout.strip():
+        raise KeyboardInterrupt
+    return [options.index(row) for row in answer.stdout.splitlines()]
+
+
+def destination(action):
+    roots, labels = [], []
+    for path in drives(HOME):
+        try:
+            volume = identity(path)
+            free = shutil.disk_usage(path).free / 2**30
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            continue
+        name = t("Home", "Домашняя папка") if path == HOME else path.name
+        labels.append(f"{name} · {free:.1f} " + t("GiB free", "ГиБ свободно") + f" · {path}")
+        roots.append((path, volume))
+    labels.append(t("Browse for a folder…", "Выбрать другую папку…"))
+    index, = choose(t("Backup destination", "Где хранить копии"), labels)
+    if index == len(roots):
+        path = pick(t("Select storage folder", "Выберите папку хранилища"))
+        volume = identity(path)
+    else:
+        root, volume = roots[index]
+        path = root.resolve(strict=True)
+        if identity(path) != volume:
+            raise ValueError(t("Drive changed. Select it again.", "Диск сменился. Выберите его заново."))
+    if action == "connect" and path.name == "OmaChrono" and (path / "config").is_file():
+        path = path.parent
+    return path, volume
+
+
+def sources(profile):
+    selected = list(map(Path, profile.get("sources", [])))
+    common = [HOME / name for name in ("Documents", "Pictures", "Videos", "Music", "Work",
+                                      "Projects", "Desktop", "Downloads")]
+    folders = list(dict.fromkeys(selected + [p for p in common if p.is_dir() and not p.is_symlink()]))
+    skip = profile.get("skip_caches", True)
+    while True:
+        labels = ["~/" + str(p.relative_to(HOME)) if p.is_relative_to(HOME) else str(p) for p in folders]
+        labels += [t("Add folder…", "Добавить папку…"), t("Skip caches", "Пропускать кеши")]
+        checked = [i for i, p in enumerate(folders) if p in selected]
+        if skip:
+            checked.append(len(folders)+1)
+        ids = choose(t("Folders · X to select, Enter to continue",
+                       "Папки · X — выбор, Enter — далее"), labels, checked)
+        selected = [p for i, p in enumerate(folders) if i in ids]
+        skip = len(folders)+1 in ids
+        if len(folders) in ids:
+            new = pick(t("Add folder", "Добавить папку"))
+            if new not in folders:
+                folders.append(new)
+            if new not in selected:
+                selected.append(new)
+        elif selected:
+            for path in selected:
+                if path.resolve(strict=True) != path or not path.is_dir():
+                    raise ValueError(t("Source folder changed", "Папка изменилась") + f" · {path}")
+            return selected, skip
+        else:
+            print(t("Select at least one folder", "Выберите хотя бы одну папку"))
+
+
 def save(profile):
     PROFILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = PROFILE.with_suffix(f".{os.getpid()}.tmp")
@@ -40,33 +116,59 @@ def save(profile):
 
 def main(action):
     os.umask(0o077)
-    if (HERE / "restic").is_file():
-        os.environ["PATH"] = str(HERE) + os.pathsep + os.environ["PATH"]
     print("󰔟  OmaChrono\n", flush=True)
+    if not shutil.which("restic"):
+        question = t("Restic is missing. Install it with pacman?",
+                     "Restic не найден. Установить через pacman?")
+        if not sys.stdin.isatty():
+            raise ValueError(t("Install Restic with sudo pacman -S restic",
+                               "Установите Restic командой sudo pacman -S restic"))
+        if subprocess.call(["gum", "confirm", question, "--default=false",
+                            "--affirmative", t("Install", "Установить"),
+                            "--negative", t("Cancel", "Отмена")]):
+            raise KeyboardInterrupt
+        subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "restic"], check=True)
+        subprocess.run(["restic", "version"], check=True)
     if action in ("init", "connect"):
-        folder = pick(t("Select the parent folder for OmaChrono", "Выберите папку, в которой хранится каталог OmaChrono"))
-        if action == "connect" and folder.name == "OmaChrono":
-            folder = folder.parent
+        folder, volume = destination(action)
         if action == "init":
             print(t("Keep the password outside this computer.", "Сохраните пароль отдельно от компьютера."), flush=True)
             if subprocess.call(["gum", "confirm", t("Create ", "Создать ") + str(folder / "OmaChrono") + "?",
                                 "--affirmative", t("Create", "Создать"), "--negative", t("Cancel", "Отмена")]):
                 return
-        profile = {"storage": str(folder), "last": 0}
+        profile = {"storage": str(folder), "volume": volume, "last": 0}
     else:
         profile = json.loads(PROFILE.read_text())
         folder = Path(profile["storage"])
-    cli = [str(HERE / "omachrono"), "--storage", str(folder)]
+        if not profile.get("volume") or not profile.get("fingerprint"):
+            raise ValueError(t("Reconnect your repository to verify its drive",
+                               "Откройте хранилище заново для привязки диска"))
+        if not folder.is_dir() or identity(folder) != profile["volume"]:
+            raise ValueError(t("Connect the original backup drive", "Подключите исходный диск с копиями"))
+        if fingerprint(folder) != profile["fingerprint"]:
+            raise ValueError(t("Wrong repository", "По этому пути другое хранилище"))
+    cli = [str(HERE / "omachrono"), "--storage", str(folder), "--volume", profile["volume"]]
+    if profile.get("fingerprint"):
+        cli += ["--fingerprint", profile["fingerprint"]]
     if action in ("init", "connect"):
         subprocess.run(cli + ["init" if action == "init" else "list"], check=True)
+        if identity(folder) != volume:
+            raise ValueError(t("Drive changed", "Диск сменился"))
+        profile["fingerprint"] = fingerprint(folder)
         save(profile)
     elif action == "backup":
-        source = pick(t("Select a folder to back up", "Выберите папку для копирования"))
-        print(source, "→", folder / "OmaChrono", flush=True)
+        chosen, skip = sources(profile)
+        for source in chosen:
+            print("  ", source)
+        print("→", folder / "OmaChrono", flush=True)
+        if skip:
+            print(t("Skipping .cache and CACHEDIR.TAG caches", "Пропускаем .cache и кеши с CACHEDIR.TAG"), flush=True)
         if subprocess.call(["gum", "confirm", t("Start backup?", "Начать копирование?"),
                             "--affirmative", t("Start", "Начать"), "--negative", t("Cancel", "Отмена")]):
             return
-        subprocess.run(cli + ["backup", str(source)], check=True)
+        paths = list(map(str, chosen))
+        subprocess.run(cli + ["backup"] + (["--skip-caches"] if skip else []) + paths, check=True)
+        profile.update(sources=paths, skip_caches=skip)
         profile["last"] = int(time.time() * 1000)
         save(profile)
     elif action == "restore":
