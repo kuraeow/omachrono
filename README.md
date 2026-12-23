@@ -4,15 +4,46 @@
 
 **Early prototype.** You can save a directory, list its snapshots, check the repository and recover an earlier version into a fresh folder. Keep an independent backup while testing. Desktop recovery is experimental. It has been tested in a QEMU/KVM guest. Physical hardware remains untested.
 
-## Omarchy panel
+## Quick start
 
-Run the installer as your desktop user with Python 3.10+, jq and util-linux installed. If `restic` is missing from your PATH, the installer uses `sudo pacman -S --needed --noconfirm restic`. The full installer also uses sudo to install the system recovery helper. Use `./install-panel.sh` for backups alone.
+Run this in an Omarchy terminal as your regular desktop user. Requirements include Git, Python 3.10+, jq and util-linux. Review [setup.sh](setup.sh) before running it.
 
-```sh
-./install.sh
+```bash
+curl -fsSL https://raw.githubusercontent.com/kuraeow/omachrono/main/setup.sh | bash
 ```
 
-If Restic is removed later, the graphical panel reports the missing dependency. Run the installer again to restore it. The CLI never invokes sudo.
+Setup clones GitHub `main` into `~/.local/share/omachrono` and links the manager to `~/.local/bin/omachrono`. Keep `~/.local/bin` on your PATH. Your development checkout stays separate. Setup reuses an existing managed copy. Run `omachrono update` to fetch newer commits.
+
+Run **`omachrono`** from any directory. Move with ↑/↓, toggle with Space, then press Enter to review and confirm. Esc cancels. Fresh installs select the panel and desktop recovery. Existing installations start with their current components selected. **Update with Omarchy is off by default.** Desktop recovery needs the panel. Deselecting the panel removes the managed components after confirmation.
+
+The initial panel installation offers Restic through pacman if missing. The recovery component installs a root-owned helper at `/usr/local/lib/omachrono/apply`. Both operations require sudo. Installation does not start a backup or restore.
+
+## Managing an installation
+
+| Command | Effect |
+| --- | --- |
+| `omachrono status` | Show the managed revision, components and pending updates |
+| `omachrono check` | Check checkout, installed files, plugin compatibility and Restic locally |
+| `omachrono update --dry-run` | Fetch and preview changes without applying them |
+| `omachrono update` | Review GitHub main and update installed components only |
+| `omachrono install --panel-only` | Add the panel without adding recovery |
+| `omachrono install` | Install the panel and recovery helper |
+| `omachrono --auto-update on` or `off` | Enable or disable integration with Omarchy |
+| `omachrono clean --dry-run` | List obsolete installer snapshots and their size |
+| `omachrono clean` | Delete only those obsolete installer snapshots |
+| `omachrono remove` | Remove managed components and hooks, keeping the manager for reinstallation |
+
+Use `--yes` to approve a specific change noninteractively. The existing `omachrono --storage ...` syntax still invokes the backup CLI. In particular, `omachrono check` checks installation health, while `omachrono --storage /path/to/disk check` checks a Restic repository.
+
+**Automatic updates** install separate scripts named `omachrono` in `~/.config/omarchy/hooks/post-update.d/` and `post-boot.d/`. Enabling them allows GitHub main to run as your user after Omarchy updates. If the desktop is unavailable, the login hook retries a pending update. A changed system helper requires a manual `omachrono update` with sudo. The hooks never approve privileged changes. Panel updates preserve the bar layout and menu customization.
+
+Updates require a clean managed checkout, fast-forward history and a compatible installer protocol. Unknown local edits stop installation. For older installations without a receipt, the manager recognizes original files by their Git history. If a file conflicts, save your edits outside the managed paths and resolve the conflict before retrying. A failed deployment attempts to restore the previous files and checkout. A sudden power loss can still require manual repair.
+
+The installer retains three recent transaction records in `~/.local/state/omachrono-installer` and cleans its temporary files on exit. These records can contain local menu and shell settings. Cleanup never scans backup disks. Removing the panel requires disabling its schedule first. Removal leaves the profile, keyring, Restic repositories, system packages and previous recovery homes intact.
+
+## Omarchy panel
+
+For a manual installation from your own checkout, use `./install.sh` or `./install-panel.sh` for backups alone. These scripts do not register a managed checkout. If Restic is removed later, reinstall it with pacman before updating.
 
 The installer copies the helper to `~/.local/lib/omachrono` and the bar widget and native dialog to `~/.config/omarchy/plugins/kuraeow.omachrono` and `~/.config/omarchy/plugins/kuraeow.chrono-ui`. It places an hourglass after the update indicator and adds **Backup** to the end of the Omarchy menu. Open it with a click, use the arrow keys and Enter to select an action, and press Escape to go back. The panel follows your theme and supports English and Russian.
 
@@ -51,7 +82,7 @@ Initialization creates an encrypted restic repository in an **OmaChrono** subdir
 
 Use a trusted backup and a fresh Omarchy installation with greetd, the same username and a regular home directory under /home. Set a strong local password first. Recovered sessions, keys and autostart programs will be active on this computer.
 
-1. Run `./install.sh` on the destination computer. It installs the panel and a root-owned switching helper. The normal panel installer alone cannot switch homes.
+1. Run setup and select desktop recovery on the destination computer. It installs the panel and a root-owned switching helper. The normal panel installer alone cannot switch homes.
 2. Add the existing backup disk or SMB share. Leave scheduling off. Select a home snapshot and choose Restore, then Prepare. Restic downloads and verifies the files while the desktop and share are still connected. Allow the uncompressed snapshot size plus at least 4 GiB, and extra room for large applications.
 3. Review the plan and save your work. Confirm sign-out and authenticate. OmaChrono attempts to install missing repository packages and system Flathub apps. It skips foreign packages and selected hardware packages.
 4. A temporary system service ends the session, exchanges the home directories and starts greetd. If prompted, sign in promptly with the local password. If Hyprland and Quickshell fail to stay running within 150 seconds, the service tries to switch the old home back. Installed applications remain. Check the result in Settings or inspect `journalctl -u omachrono-switch`.
@@ -82,6 +113,6 @@ You can also open the repository directly with restic. Only back up trusted sour
 
 ## Development
 
-Run `tests/installer.sh` to check dependency installation in a disposable home. Run `tests/roundtrip.sh`, `tests/panel.sh` and `python3 -B -m tests.test_desktop` with restic installed. The tests use disposable directories and scripted picker choices. They verify that an older revision can be recovered without overwriting the newer one.
+Run `tests/managed.sh` for an isolated installation, update, rollback and cleanup test. Run `tests/installer.sh` to check dependency installation in a disposable home. Run `tests/roundtrip.sh`, `tests/panel.sh` and `python3 -B -m tests.test_desktop` with restic installed. The tests use disposable directories and scripted picker choices. They verify that an older revision can be recovered without overwriting the newer one.
 
 Independent community project. Contributions and reproducible test reports are welcome.

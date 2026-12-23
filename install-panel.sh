@@ -8,6 +8,7 @@ ui="$HOME/.config/omarchy/plugins/kuraeow.chrono-ui"
 omarchy plugin validate "$PWD/plugin/kuraeow.chrono-ui"
 omarchy plugin validate "$PWD/plugin/kuraeow.omachrono"
 if ! command -v restic >/dev/null; then
+  [[ ${1:-} != --refresh ]] || { echo "Missing restic" >&2; exit 1; }
   echo "Installing Restic with pacman..."
   sudo pacman -S --needed --noconfirm restic
 fi
@@ -20,6 +21,9 @@ install -Dm644 -t "$ui/i18n" plugin/kuraeow.chrono-ui/i18n/*.json
 install -Dm644 -t "$ui" plugin/kuraeow.chrono-ui/{Dialog.qml,manifest.json}
 omarchy-shell shell reloadPlugins
 omarchy-shell shell rescanPlugins
+if [[ ${1:-} == --refresh ]]; then
+  exit 0
+fi
 for try in {1..10}; do
   if omarchy plugin enable kuraeow.chrono-ui; then break; fi
   if [[ $try == 10 ]]; then exit 1; fi

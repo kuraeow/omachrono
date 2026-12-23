@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Managed by OmaChrono
+set -eu
+if [[ $0 == */post-boot.d/* && ! -f $HOME/.local/state/omachrono-installer/pending ]]; then exit 0; fi
+if ! "$HOME/.local/bin/omachrono" update --automatic; then
+  echo 'OmaChrono: run omachrono update to retry.' >&2
+  notify-send OmaChrono 'Run omachrono update to retry.' 2>/dev/null || true
+  exit 1
+fi

@@ -9,6 +9,7 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm git python restic diffutils util-linux jq systemd
       - uses: actions/checkout@v6
+      - run: tests/managed.sh
       - run: tests/installer.sh
       - run: python3 -B -m tests.test_menu
       - run: python3 -B -m tests.test_status
