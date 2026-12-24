@@ -7,7 +7,7 @@ trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export PATH="$tmp/bin:$PATH" WAYLAND_DISPLAY=fixture
 mkdir -p "$HOME" "$tmp/bin" "$tmp/main"
-cp -r installer plugins src manage setup.sh install.sh omachrono "$tmp/main/"
+cp -r installer plugins src setup.sh omachrono "$tmp/main/"
 cd "$tmp/main"
 sed -i 's|https://github.com/kuraeow/omachrono.git|'"$tmp"'/main|g' setup.sh installer/manage.py
 sed -i 's|/usr/local/lib/omachrono/apply|'"$tmp"'/system/apply|g' installer/manage.py
@@ -49,6 +49,8 @@ for f in .local/state/omachrono/panel.json .local/share/keyrings/default .config
   sha256sum "$HOME/$f" >> "$tmp/sums"
 done
 ./setup.sh install --panel-only --dry-run
+test "$(readlink "$HOME/.local/bin/omachrono")" = "$dir/omachrono"
+./setup.sh status
 test ! -e "$lib"
 # Open the real checklist in a disposable terminal and cancel before installation.
 python3 - <<'END'

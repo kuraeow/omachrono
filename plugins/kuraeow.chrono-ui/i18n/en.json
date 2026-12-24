@@ -127,7 +127,7 @@
   "packages": "Installing missing packages…",
   "flatpaks": "Installing Flatpak apps…",
   "switching": "Ready. Signing out shortly.",
-  "restoreHelper": "Run ./install.sh from the OmaChrono directory to enable recovery.",
+  "restoreHelper": "Run omachrono install to enable desktop recovery.",
   "restoreSpace": "Free space must cover the backup plus 4 GiB.",
   "restoreSource": "Select an OmaChrono backup with the same username, Hyprland settings and package inventory.",
   "restoreStage": "Settings or staged data changed. Prepare the backup again.",

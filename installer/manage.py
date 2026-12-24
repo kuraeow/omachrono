@@ -132,23 +132,16 @@ def known(path, source, receipt):
     now = digest(path)
     if not source.is_file():
         raise ValueError(f"Missing source: {source}")
-    if now == digest(source) or (now and now == receipt.get(str(path))):
-        return True
-    if not now:
+    if now is None:
         return str(path) not in receipt
+    if now == digest(source) or now == receipt.get(str(path)):
+        return True
+    # Adopt an untracked manual installation only if this exact file came from Git.
     if str(path) in receipt:
         return False
-    # Legacy installs have no receipt. Accept only exact matches from this project's history.
-    rel = str(source.relative_to(ROOT))
     blob = git("hash-object", "--", str(path))
-    # Also recognize pre-move files from installations without a receipt.
-    paths = [rel]
-    if rel.startswith("src/"):
-        paths.append(rel.removeprefix("src/"))
-    elif rel.startswith("plugins/"):
-        paths.append("plugin/" + rel.removeprefix("plugins/"))
-    return any(line.startswith(blob + " ") for line in
-               git("rev-list", "--objects", "HEAD", "--", *paths).splitlines())
+    history = git("rev-list", "--objects", "HEAD", "--", str(source.relative_to(ROOT)))
+    return any(line.startswith(blob + " ") for line in history.splitlines())
 
 
 def validate_checkout():
