@@ -7,7 +7,7 @@ trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export PATH="$tmp/bin:$PATH" WAYLAND_DISPLAY=fixture
 mkdir -p "$HOME" "$tmp/bin" "$tmp/main"
-cp -r installer plugin *.py manage setup.sh install-panel.sh omachrono panel "$tmp/main/"
+cp -r installer plugins src manage setup.sh install.sh omachrono "$tmp/main/"
 cd "$tmp/main"
 sed -i 's|https://github.com/kuraeow/omachrono.git|'"$tmp"'/main|g' setup.sh installer/manage.py
 sed -i 's|/usr/local/lib/omachrono/apply|'"$tmp"'/system/apply|g' installer/manage.py
@@ -29,7 +29,7 @@ cat > "$tmp/bin/sudo" <<'MOCK'
 echo sudo >> "$HOME/privileged"
 if [[ -f $HOME/allow-helper ]]; then
   case "$1" in
-    install) mkdir -p "$HOME/../system"; cp restore_apply.py "$HOME/../system/apply"; exit ;;
+    install) mkdir -p "$HOME/../system"; cp src/restore_apply.py "$HOME/../system/apply"; exit ;;
     unlink) unlink "$HOME/../system/apply"; exit ;;
   esac
 fi
@@ -76,18 +76,18 @@ omachrono status
 omachrono --storage "$tmp" --help | grep -q storage
 omachrono --auto-update on --yes
 test -x "$hook"
-echo '# change' >> shares.py; commit
+echo '# change' >> src/shares.py; commit
 env -u WAYLAND_DISPLAY "$hook"
 test -f "$state/pending"
 "$hooks/post-boot.d/omachrono"
-cmp shares.py "$lib/shares.py"
+cmp src/shares.py "$lib/shares.py"
 test ! -e "$state/pending"
-echo '# new' >> shares.py; commit
+echo '# new' >> src/shares.py; commit
 rev=$(git -C "$dir" rev-parse HEAD)
 touch "$HOME/fail"
 if omachrono update --yes; then exit 1; fi
 test "$(git -C "$dir" rev-parse HEAD)" = "$rev"
-cmp "$dir/shares.py" "$lib/shares.py"
+cmp "$dir/src/shares.py" "$lib/shares.py"
 unlink "$HOME/fail"
 touch "$HOME/incompatible"
 if omachrono update --yes; then exit 1; fi
@@ -95,7 +95,7 @@ unlink "$HOME/incompatible"
 echo edit >> "$lib/shares.py"
 if omachrono update --yes; then exit 1; fi
 grep -q edit "$lib/shares.py"
-cp "$dir/shares.py" "$lib/"
+cp "$dir/src/shares.py" "$lib/"
 touch "$dir/local-file"
 if omachrono update --yes; then exit 1; fi
 unlink "$dir/local-file"
@@ -106,12 +106,12 @@ if omachrono install --yes; then exit 1; fi
 test -f "$HOME/privileged"
 touch "$HOME/allow-helper"
 omachrono install --yes
-cmp restore_apply.py "$tmp/system/apply"
-echo '# helper update' >> restore_apply.py; commit
+cmp src/restore_apply.py "$tmp/system/apply"
+echo '# helper update' >> src/restore_apply.py; commit
 if "$hook"; then exit 1; fi
 test "$(wc -l < "$HOME/privileged")" -eq 2
 omachrono update --yes
-cmp restore_apply.py "$tmp/system/apply"
+cmp src/restore_apply.py "$tmp/system/apply"
 omachrono --auto-update off --yes
 test ! -e "$hook"
 mkdir -p "$state/backup-12345678"

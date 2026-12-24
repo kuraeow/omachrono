@@ -26,7 +26,7 @@ def rows(ru):
 
     result = {"omachrono": {"icon": "󰔟", "title": "OmaChrono", "label": label("Backup", "Резервные копии"),
                             "searchTerms": ["OmaChrono", "backup", "бэкап", "резервное копирование"]}}
-    words = json.loads((Path(__file__).parent / "plugin/kuraeow.omachrono/i18n" /
+    words = json.loads((Path(__file__).resolve().parents[1] / "plugins/kuraeow.omachrono/i18n" /
                         ("ru.json" if ru else "en.json")).read_text())
     words["list"] = label("Restore", "Восстановить")
     for key, icon in [("backup","󰁯"), ("list","󰋚"), ("settings","󰒓"), ("add","󱘳")]:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the terminal actions with scripted picker choices and a real repository.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../src"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" RESTIC_PASSWORD=disposable RESTIC_CACHE_DIR="$tmp/cache" PATH="$tmp:$PATH"

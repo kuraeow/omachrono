@@ -25,17 +25,17 @@ chmod +x "$tmp/bin/"{sudo,gum}
 ln -s /usr/bin/true "$tmp/home/.local/lib/omachrono/restic"
 touch "$tmp/store/OmaChrono/config" "$tmp/home/fail"
 export HOME="$tmp/home" PATH="$tmp/bin"
-if ./install-panel.sh; then exit 1; fi
+if ./installer/install-panel.sh; then exit 1; fi
 test ! -e "$HOME/.local/lib/omachrono/panel"
 /usr/bin/unlink "$HOME/fail"
 : > "$HOME/log"
-./install-panel.sh
-./install-panel.sh
+./installer/install-panel.sh
+./installer/install-panel.sh
 [[ $(<"$HOME/log") == install ]]
 /usr/bin/unlink "$tmp/bin/restic"
-if ./omachrono --storage "$tmp/store" restore 12345678 "$tmp/target" 2>"$tmp/error"; then exit 1; fi
+if ./src/omachrono --storage "$tmp/store" restore 12345678 "$tmp/target" 2>"$tmp/error"; then exit 1; fi
 [[ $(<"$tmp/error") == *"sudo pacman -S restic"* && ! -e "$tmp/target" ]]
-python3 -B - <<'PY'
+PYTHONPATH="$PWD/src" python3 -B - <<'PY'
 import json, os, subprocess, pathlib
 home = pathlib.Path.home()
 profile = home / ".local/state/omachrono/panel.json"

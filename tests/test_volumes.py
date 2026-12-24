@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import volumes
 
-panel = runpy.run_path("panel")
+panel = runpy.run_path("src/panel")
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     with patch.dict(panel["destination"].__globals__, {

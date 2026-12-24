@@ -30,7 +30,7 @@ Installing the recovery helper or a missing Restic package requires `sudo`. For 
 > [!IMPORTANT]
 > Keep the backup password somewhere you can reach if you lose this computer. It’s separate from your network password.
 
-Panel backups include your home folder, hidden settings, application data, keys, saved sessions, a package list and [selected system settings](inventory.py). OmaChrono skips `.cache` directories and marked caches. Close apps that are writing data before a manual backup.
+Panel backups include your home folder, hidden settings, application data, keys, saved sessions, a package list and [selected system settings](src/inventory.py). OmaChrono skips `.cache` directories and marked caches. Close apps that are writing data before a manual backup.
 
 ## Restore your desktop
 

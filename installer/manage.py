@@ -45,10 +45,10 @@ def git(*args):
 
 
 def targets():
-    files = {LIB / name: ROOT / name for name in NAMES}
+    files = {LIB / name: ROOT / "src" / name for name in NAMES}
     for plugin, qml in zip(PLUGINS, ("Chrono.qml", "Dialog.qml")):
         for name in (qml, "manifest.json", "i18n/en.json", "i18n/ru.json"):
-            files[CONF / "plugins" / plugin / name] = ROOT / "plugin" / plugin / name
+            files[CONF / "plugins" / plugin / name] = ROOT / "plugins" / plugin / name
     return files
 
 
@@ -141,7 +141,14 @@ def known(path, source, receipt):
     # Legacy installs have no receipt. Accept only exact matches from this project's history.
     rel = str(source.relative_to(ROOT))
     blob = git("hash-object", "--", str(path))
-    return any(line.startswith(blob + " ") for line in git("rev-list", "--objects", "HEAD", "--", rel).splitlines())
+    # Also recognize pre-move files from installations without a receipt.
+    paths = [rel]
+    if rel.startswith("src/"):
+        paths.append(rel.removeprefix("src/"))
+    elif rel.startswith("plugins/"):
+        paths.append("plugin/" + rel.removeprefix("plugins/"))
+    return any(line.startswith(blob + " ") for line in
+               git("rev-list", "--objects", "HEAD", "--", *paths).splitlines())
 
 
 def validate_checkout():
@@ -154,7 +161,7 @@ def validate_checkout():
 def changes(panel, helper, auto):
     files = targets() if panel else {}
     if helper:
-        files[HELPER] = ROOT / "restore_apply.py"
+        files[HELPER] = ROOT / "src/restore_apply.py"
     if auto:
         files.update({h: ROOT / "installer/post-update" for h in HOOKS})
     receipt = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
@@ -166,7 +173,7 @@ def changes(panel, helper, auto):
 
 def check_plugins():
     for plugin in PLUGINS:
-        run("omarchy","plugin","validate",ROOT / "plugin" / plugin)
+        run("omarchy","plugin","validate",ROOT / "plugins" / plugin)
 
 
 def apply(panel, helper, auto, automatic=False):
@@ -186,7 +193,7 @@ def apply(panel, helper, auto, automatic=False):
             raise ValueError("Restic is missing. Reinstall it with pacman.")
     if previous[0] and not panel:
         if MENU.exists():
-            sys.path.insert(0, str(ROOT))
+            sys.path.insert(0, str(ROOT / "installer"))
             import menu
             text = MENU.read_text()
             if menu.BEGIN in text and all(menu.render(text, ru) != text for ru in (True,False)):
@@ -209,11 +216,11 @@ def apply(panel, helper, auto, automatic=False):
         backup = save(paths)
         try:
             if refresh:
-                run("./install-panel.sh", *(["--refresh"] if previous[0] else []))
+                run("./installer/install-panel.sh", *(["--refresh"] if previous[0] else []))
             elif previous[0] and not panel:
                 for plugin in PLUGINS:
                     run("omarchy","plugin","disable",plugin)
-                run(sys.executable,"-B","menu.py","--remove")
+                run(sys.executable,"-B","installer/menu.py","--remove")
                 for path in targets():
                     path.unlink(missing_ok=True)
                 run("omarchy-shell","shell","reloadPlugins")
@@ -231,7 +238,7 @@ def apply(panel, helper, auto, automatic=False):
             write(RECEIPT, json.dumps(record).encode())
             # Last step. Never run sudo from the automatic hook.
             if HELPER in changed:
-                run("sudo","install","-D","-o","root","-g","root","-m755", ROOT / "restore_apply.py", HELPER)
+                run("sudo","install","-D","-o","root","-g","root","-m755", ROOT / "src/restore_apply.py", HELPER)
             elif previous[1] and not helper:
                 run("sudo","unlink",HELPER)
         except BaseException:
